@@ -16,7 +16,8 @@
         <span>DevSprint Studio</span>
         <span class="badge rounded-pill text-bg-secondary fs-6 fw-normal">EdTech &amp; Productivity OS</span>
       </a>
-      <div class="d-flex flex-wrap gap-2">
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="badge text-bg-dark border border-secondary" id="cloudSyncBadge">Local Mode</span>
         <button class="btn btn-sm btn-outline-light" onclick="exportWorkspaceJSON()">
           <i class="bi bi-download"></i> Export JSON
         </button>
@@ -24,6 +25,9 @@
           <i class="bi bi-upload"></i> Import JSON
           <input type="file" id="importJsonInput" accept=".json" hidden onchange="importWorkspaceJSON(event)" />
         </label>
+        <button class="btn btn-sm btn-outline-warning d-none" id="logoutBtn" onclick="signOutSquadUser()">
+          <i class="bi bi-box-arrow-right"></i> Sign Out
+        </button>
       </div>
     </div>
   </nav>
@@ -68,7 +72,6 @@
     <div class="row g-4">
       <!-- Left Column: Module 1 (Subjects & Topics) + Module 4 (Revision Vault) -->
       <div class="col-lg-8">
-        <!-- Module 1: Dynamic Subject Setup & Syllabus Tracker -->
         <section class="card border-0 shadow-sm mb-4">
           <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div>
@@ -86,7 +89,6 @@
           <div class="card-body" id="subjectsContainer"></div>
         </section>
 
-        <!-- Module 4: Quick-Revision Concept Vault -->
         <section class="card border-0 shadow-sm">
           <div class="card-header bg-white py-3">
             <h5 class="mb-0 fw-bold">Module 4: Quick-Revision Concept Vault</h5>
@@ -116,7 +118,6 @@
 
       <!-- Right Column: Module 2 (Focus Timer) + Module 3 (Resume Readiness) + Module 5 (Study Squad) -->
       <div class="col-lg-4">
-        <!-- Module 2: Focus Sprint Timer -->
         <section class="card border-0 shadow-sm mb-4">
           <div class="card-header bg-white py-3">
             <h5 class="mb-0 fw-bold">Module 2: Focus Sprint Timer</h5>
@@ -150,7 +151,6 @@
           </div>
         </section>
 
-        <!-- Module 3: Internship Resume Readiness -->
         <section class="card border-0 shadow-sm mb-4">
           <div class="card-header bg-white py-3">
             <h5 class="mb-0 fw-bold">Module 3: Resume Readiness</h5>
@@ -159,13 +159,39 @@
           <div class="card-body" id="readinessChecklist"></div>
         </section>
 
-        <!-- Module 5: Study Squad (Max 5 Friends) -->
         <section class="card border-0 shadow-sm">
           <div class="card-header bg-white py-3">
             <h5 class="mb-0 fw-bold">Module 5: Study Squad (Max 5)</h5>
-            <small class="text-muted">Track daily progress with up to 5 approved peers</small>
+            <small class="text-muted">Sign in to approve friends &amp; view live daily updates</small>
           </div>
           <div class="card-body">
+            <div id="authPanel" class="border rounded p-2 mb-3 bg-light">
+              <div class="small fw-semibold mb-2">Account Sign-In / Register</div>
+              <form class="row g-2" onsubmit="handleSquadAuth(event)">
+                <div class="col-12">
+                  <input type="text" id="squadHandleInput" class="form-control form-control-sm"
+                    placeholder="Your handle (e.g., keerthi)" />
+                </div>
+                <div class="col-6">
+                  <input type="email" id="squadEmailInput" class="form-control form-control-sm"
+                    placeholder="Email" required />
+                </div>
+                <div class="col-6">
+                  <input type="password" id="squadPasswordInput" class="form-control form-control-sm"
+                    placeholder="Password (6+ chars)" required />
+                </div>
+                <div class="col-12 d-flex gap-2">
+                  <button type="submit" name="authAction" value="login" class="btn btn-sm btn-dark flex-fill">Sign In</button>
+                  <button type="submit" name="authAction" value="signup" class="btn btn-sm btn-outline-primary flex-fill">Create Account</button>
+                </div>
+              </form>
+            </div>
+
+            <div id="signedInBanner" class="d-none border rounded p-2 mb-3 bg-info-subtle">
+              <div class="small fw-bold" id="myHandleLabel"></div>
+              <div class="small text-muted" id="myUidLabel"></div>
+            </div>
+
             <div class="mb-3">
               <label for="myDailyUpdateInput" class="form-label small fw-semibold mb-1">My Today's Update</label>
               <div class="input-group input-group-sm">
@@ -176,27 +202,31 @@
               <div class="small text-muted mt-1" id="mySquadStatusPreview"></div>
             </div>
 
-            <form class="row g-2 mb-3" onsubmit="addSquadFriend(event)">
-              <div class="col-5">
-                <input type="text" id="friendNameInput" class="form-control form-control-sm"
-                  placeholder="Friend name" required />
-              </div>
-              <div class="col-7">
-                <div class="input-group input-group-sm">
-                  <input type="text" id="friendActivityInput" class="form-control"
-                    placeholder="Today's focus / task" required />
-                  <button class="btn btn-primary" type="submit">Add</button>
-                </div>
-              </div>
+            <form class="input-group input-group-sm mb-3" onsubmit="sendSquadRequest(event)">
+              <input type="text" id="requestFriendHandleInput" class="form-control"
+                placeholder="Friend's handle (e.g., ananya)" required />
+              <button class="btn btn-primary" type="submit">Request</button>
             </form>
 
-            <div id="squadList" class="d-flex flex-column gap-2"></div>
+            <div class="mb-3">
+              <div class="small fw-semibold text-muted mb-1">Pending Approvals</div>
+              <div id="incomingRequestsList" class="d-flex flex-column gap-2"></div>
+            </div>
+
+            <div>
+              <div class="small fw-semibold text-muted mb-1">Approved Squad Feed</div>
+              <div id="squadList" class="d-flex flex-column gap-2"></div>
+            </div>
           </div>
         </section>
       </div>
     </div>
   </main>
 
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="firebase-config.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

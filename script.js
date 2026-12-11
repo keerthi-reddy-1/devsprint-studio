@@ -5,10 +5,16 @@ const defaultState = {
   subjects: [],
   notes: [],
   readinessItems: [
-    { id: 1, label: "2+ deployed projects with live URLs & clean READMEs", done: true },
-    { id: 2, label: "Consistent DSA problem-solving log (Arrays, Strings, Recursion, Trees)", done: false },
-    { id: 3, label: "Core CS fundamentals revised (OOP, DBMS, OS, Digital Logic)", done: false },
-    { id: 4, label: "Updated 1-page resume with quantified project impact", done: false }
+    { id: 1, label: "Clean 1-page ATS-friendly layout (consistent fonts, zero typos, PDF export)", done: false },
+    { id: 2, label: "Header links verified (GitHub, LinkedIn, Portfolio/Email clickable)", done: false },
+    { id: 3, label: "2+ deployed projects with live URLs, clean READMEs & tech stack tags", done: false },
+    { id: 4, label: "Project bullets written with action verbs + measurable impact metrics", done: false },
+    { id: 5, label: "Categorized technical skills (Languages, Frameworks, Databases, Tools)", done: false },
+    { id: 6, label: "Consistent DSA & problem-solving practice log (Arrays, Trees, DP, Graphs)", done: false },
+    { id: 7, label: "Core CS fundamentals revised (OOP, DBMS, OS, Computer Networks)", done: false },
+    { id: 8, label: "Git & GitHub workflow active (meaningful commits, branches, PR hygiene)", done: false },
+    { id: 9, label: "Internships, hackathons, open-source, or leadership roles highlighted", done: false },
+    { id: 10, label: "Peer/mentor review completed & tailored to target role keywords", done: false }
   ],
   myStatus: {
     text: "Setting up DevSprint Studio workspace",
@@ -21,6 +27,19 @@ let state = loadState();
 let timerSeconds = 25 * 60;
 let timerInterval = null;
 let currentMode = { type: "focus", minutes: 25 };
+
+let fbApp = null;
+let fbAuth = null;
+let fbDb = null;
+let currentUser = null;
+let currentHandle = "";
+let incomingRequests = {};
+let approvedFriendFeeds = {};
+let friendListeners = [];
+
+function normalizeHandle(raw) {
+  return (raw || "").trim().toLowerCase().replace(/^@+/, "").replace(/[^a-z0-9_]/g, "");
+}
 
 function loadState() {
   try {
@@ -38,6 +57,7 @@ function loadState() {
 
 function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  syncMyFeedToFirebase();
   renderAll();
 }
 
@@ -191,34 +211,6 @@ function updateMySquadStatus() {
   saveState();
 }
 
-function addSquadFriend(event) {
-  event.preventDefault();
-  if (state.squadFriends.length >= MAX_SQUAD_FRIENDS) {
-    alert(`Study Squad limit reached (${MAX_SQUAD_FRIENDS} friends max).`);
-    return;
-  }
-
-  const name = document.getElementById("friendNameInput").value.trim();
-  const activity = document.getElementById("friendActivityInput").value.trim();
-  if (!name || !activity) return;
-
-  state.squadFriends.push({
-    id: Date.now(),
-    name,
-    activity,
-    approved: true
-  });
-
-  document.getElementById("friendNameInput").value = "";
-  document.getElementById("friendActivityInput").value = "";
-  saveState();
-}
-
-function removeSquadFriend(id) {
-  state.squadFriends = state.squadFriends.filter((f) => f.id !== id);
-  saveState();
-}
-
 function exportWorkspaceJSON() {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -248,6 +240,233 @@ function importWorkspaceJSON(event) {
   };
   reader.readAsText(file);
   event.target.value = "";
+}
+
+function isFirebaseConfigured() {
+  return typeof firebase !== "undefined" &&
+    typeof FIREBASE_CONFIG !== "undefined" &&
+    FIREBASE_CONFIG.apiKey &&
+    !FIREBASE_CONFIG.apiKey.startsWith("PASTE_");
+}
+
+function initFirebaseSync() {
+  const badge = document.getElementById("cloudSyncBadge");
+  if (!isFirebaseConfigured()) {
+    badge.textContent = "Local Mode";
+    return;
+  }
+
+  fbApp = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_CONFIG);
+  fbAuth = firebase.auth();
+  fbDb = firebase.database();
+  badge.textContent = "Cloud Ready";
+
+  fbAuth.onAuthStateChanged(async (user) => {
+    clearFriendListeners();
+    approvedFriendFeeds = {};
+    incomingRequests = {};
+
+    if (!user) {
+      currentUser = null;
+      currentHandle = "";
+      document.getElementById("authPanel").classList.remove("d-none");
+      document.getElementById("signedInBanner").classList.add("d-none");
+      document.getElementById("logoutBtn").classList.add("d-none");
+      badge.textContent = "Signed Out";
+      renderSquad();
+      renderStats();
+      return;
+    }
+
+    currentUser = user;
+    document.getElementById("authPanel").classList.add("d-none");
+    document.getElementById("signedInBanner").classList.remove("d-none");
+    document.getElementById("logoutBtn").classList.remove("d-none");
+    badge.textContent = "Live Squad Sync";
+
+    const profileSnap = await fbDb.ref(`users/${user.uid}/profile`).get();
+    const typedHandle = normalizeHandle(document.getElementById("squadHandleInput").value);
+    const handle = profileSnap.val()?.handle || typedHandle || user.email.split("@")[0].replace(/[^a-z0-9_]/g, "");
+    currentHandle = handle;
+
+    if (handle) {
+      await fbDb.ref(`handles/${handle}`).set({ uid: user.uid, email: user.email });
+    }
+    await fbDb.ref(`users/${user.uid}/profile`).set({
+      handle: currentHandle,
+      email: user.email
+    });
+
+    await syncMyFeedToFirebase();
+    listenToSquadData(user.uid);
+  });
+}
+
+async function handleSquadAuth(event) {
+  event.preventDefault();
+  if (!isFirebaseConfigured()) {
+    alert("Add your real Firebase keys in firebase-config.js first.");
+    return;
+  }
+
+  const action = event.submitter?.value || "login";
+  const email = document.getElementById("squadEmailInput").value.trim();
+  const password = document.getElementById("squadPasswordInput").value;
+  const handle = normalizeHandle(document.getElementById("squadHandleInput").value);
+
+  try {
+    if (action === "signup") {
+      if (!handle) {
+        alert("Enter a unique handle (e.g., keerthi) to create an account.");
+        return;
+      }
+      const existingHandle = await fbDb.ref(`handles/${handle}`).get();
+      if (existingHandle.exists()) {
+        alert(`Handle @${handle} is already taken.`);
+        return;
+      }
+      await fbAuth.createUserWithEmailAndPassword(email, password);
+    } else {
+      await fbAuth.signInWithEmailAndPassword(email, password);
+    }
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function signOutSquadUser() {
+  if (!fbAuth) return;
+  await fbAuth.signOut();
+}
+
+async function syncMyFeedToFirebase() {
+  if (!fbDb || !currentUser) return;
+  const totalRevised = state.subjects.reduce(
+    (sum, s) => sum + s.topics.filter((t) => t.status === "Revised").length,
+    0
+  );
+  await fbDb.ref(`users/${currentUser.uid}/feed`).set({
+    handle: currentHandle || currentUser.email,
+    statusText: state.myStatus.text,
+    focusMinutesToday: state.myStatus.focusMinutesToday,
+    subjectsCount: state.subjects.length,
+    revisedTopics: totalRevised,
+    updatedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  });
+}
+
+function clearFriendListeners() {
+  friendListeners.forEach(({ ref, cb }) => ref.off("value", cb));
+  friendListeners = [];
+}
+
+function listenToSquadData(uid) {
+  const incomingRef = fbDb.ref(`squads/${uid}/incoming`);
+  const incomingCb = (snap) => {
+    incomingRequests = snap.val() || {};
+    renderSquad();
+  };
+  incomingRef.on("value", incomingCb);
+  friendListeners.push({ ref: incomingRef, cb: incomingCb });
+
+  const approvedRef = fbDb.ref(`squads/${uid}/approved`);
+  const approvedCb = (snap) => {
+    const approvedMap = snap.val() || {};
+    const friendUids = Object.keys(approvedMap).filter((k) => approvedMap[k] === true).slice(0, MAX_SQUAD_FRIENDS);
+
+    clearFriendListeners();
+    friendListeners.push({ ref: incomingRef, cb: incomingCb });
+    friendListeners.push({ ref: approvedRef, cb: approvedCb });
+
+    approvedFriendFeeds = {};
+    friendUids.forEach((fUid) => {
+      const fFeedRef = fbDb.ref(`users/${fUid}/feed`);
+      const fFeedCb = (fSnap) => {
+        if (fSnap.exists()) {
+          approvedFriendFeeds[fUid] = fSnap.val();
+        } else {
+          delete approvedFriendFeeds[fUid];
+        }
+        renderSquad();
+        renderStats();
+      };
+      fFeedRef.on("value", fFeedCb);
+      friendListeners.push({ ref: fFeedRef, cb: fFeedCb });
+    });
+
+    renderSquad();
+    renderStats();
+  };
+  approvedRef.on("value", approvedCb);
+  friendListeners.push({ ref: approvedRef, cb: approvedCb });
+}
+
+async function sendSquadRequest(event) {
+  event.preventDefault();
+  if (!fbDb || !currentUser) {
+    alert("Sign in first to send a Study Squad request.");
+    return;
+  }
+
+  const targetHandle = normalizeHandle(document.getElementById("requestFriendHandleInput").value);
+  if (!targetHandle) return;
+  if (targetHandle === currentHandle) {
+    alert("You cannot send a request to yourself.");
+    return;
+  }
+
+  const approvedSnap = await fbDb.ref(`squads/${currentUser.uid}/approved`).get();
+  const approvedCount = Object.keys(approvedSnap.val() || {}).length;
+  if (approvedCount >= MAX_SQUAD_FRIENDS) {
+    alert(`Study Squad limit reached (${MAX_SQUAD_FRIENDS} approved friends max).`);
+    return;
+  }
+
+  const handleSnap = await fbDb.ref(`handles/${targetHandle}`).get();
+  if (!handleSnap.exists()) {
+    alert(`No user found with handle @${targetHandle}.`);
+    return;
+  }
+
+  const targetUid = handleSnap.val().uid;
+  await fbDb.ref(`squads/${targetUid}/incoming/${currentUser.uid}`).set({
+    fromUid: currentUser.uid,
+    fromHandle: currentHandle || currentUser.email,
+    statusText: state.myStatus.text,
+    sentAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  });
+  await fbDb.ref(`squads/${currentUser.uid}/outgoing/${targetUid}`).set({
+    toHandle: targetHandle,
+    sentAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  });
+
+  document.getElementById("requestFriendHandleInput").value = "";
+  alert(`Squad request sent to @${targetHandle}. They will see your updates once they accept.`);
+}
+
+async function approveSquadRequest(requesterUid) {
+  if (!fbDb || !currentUser) return;
+  const approvedSnap = await fbDb.ref(`squads/${currentUser.uid}/approved`).get();
+  const approvedCount = Object.keys(approvedSnap.val() || {}).length;
+  if (approvedCount >= MAX_SQUAD_FRIENDS) {
+    alert(`You already have ${MAX_SQUAD_FRIENDS} approved friends in your squad.`);
+    return;
+  }
+
+  await fbDb.ref(`squads/${currentUser.uid}/approved/${requesterUid}`).set(true);
+  await fbDb.ref(`squads/${requesterUid}/approved/${currentUser.uid}`).set(true);
+  await fbDb.ref(`squads/${currentUser.uid}/incoming/${requesterUid}`).remove();
+}
+
+async function declineSquadRequest(requesterUid) {
+  if (!fbDb || !currentUser) return;
+  await fbDb.ref(`squads/${currentUser.uid}/incoming/${requesterUid}`).remove();
+}
+
+async function removeApprovedFriend(friendUid) {
+  if (!fbDb || !currentUser) return;
+  await fbDb.ref(`squads/${currentUser.uid}/approved/${friendUid}`).remove();
+  await fbDb.ref(`squads/${friendUid}/approved/${currentUser.uid}`).remove();
 }
 
 function renderSubjects() {
@@ -361,21 +580,55 @@ function renderSquad() {
   document.getElementById("mySquadStatusPreview").textContent =
     `Current status: "${state.myStatus.text}" · ${state.myStatus.focusMinutesToday}m today`;
 
+  if (currentUser) {
+    document.getElementById("myHandleLabel").textContent = `Signed in as @${currentHandle || currentUser.email}`;
+    document.getElementById("myUidLabel").textContent = `Share your handle @${currentHandle} with up to 5 squad peers`;
+  }
+
+  const reqContainer = document.getElementById("incomingRequestsList");
+  const reqEntries = Object.entries(incomingRequests);
+  if (!reqEntries.length) {
+    reqContainer.innerHTML = `<div class="text-muted small">No pending friend requests.</div>`;
+  } else {
+    reqContainer.innerHTML = reqEntries
+      .map(
+        ([reqUid, req]) => `
+        <div class="squad-member-card d-flex justify-content-between align-items-center gap-2">
+          <div>
+            <div class="fw-semibold small">@${req.fromHandle || "peer"}</div>
+            <div class="small text-muted">Wants to connect (${req.sentAt || "now"})</div>
+          </div>
+          <div class="d-flex gap-1">
+            <button class="btn btn-sm btn-success py-0 px-2" onclick="approveSquadRequest('${reqUid}')">Accept</button>
+            <button class="btn btn-sm btn-outline-danger py-0 px-2" onclick="declineSquadRequest('${reqUid}')">Decline</button>
+          </div>
+        </div>`
+      )
+      .join("");
+  }
+
   const list = document.getElementById("squadList");
-  if (!state.squadFriends.length) {
-    list.innerHTML = `<p class="text-muted small mb-0">No squad peers added yet (${MAX_SQUAD_FRIENDS} slots available).</p>`;
+  const approvedEntries = Object.entries(approvedFriendFeeds).slice(0, MAX_SQUAD_FRIENDS);
+  if (!approvedEntries.length) {
+    list.innerHTML = `<p class="text-muted small mb-0">No approved squad peers yet (${MAX_SQUAD_FRIENDS} slots available).</p>`;
     return;
   }
 
-  list.innerHTML = state.squadFriends
+  list.innerHTML = approvedEntries
     .map(
-      (f) => `
+      ([fUid, feed]) => `
       <div class="squad-member-card d-flex justify-content-between align-items-start gap-2">
         <div>
-          <div class="fw-semibold small">${f.name}</div>
-          <div class="small text-muted">${f.activity}</div>
+          <div class="fw-semibold small">
+            @${feed.handle || "peer"}
+            <span class="badge text-bg-light border ms-1">${feed.focusMinutesToday || 0}m today</span>
+          </div>
+          <div class="small text-muted">${feed.statusText || "Active today"}</div>
+          <div class="text-muted" style="font-size: 0.75rem;">
+            ${feed.subjectsCount || 0} subjects · ${feed.revisedTopics || 0} revised · ${feed.updatedAt || ""}
+          </div>
         </div>
-        <button class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="removeSquadFriend(${f.id})" title="Remove">
+        <button class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="removeApprovedFriend('${fUid}')" title="Revoke &amp; Remove">
           <i class="bi bi-person-dash"></i>
         </button>
       </div>`
@@ -386,11 +639,12 @@ function renderSquad() {
 function renderStats() {
   const completedCount = state.readinessItems.filter((r) => r.done).length;
   const readinessPct = Math.round((completedCount / state.readinessItems.length) * 100);
+  const approvedCount = Math.min(Object.keys(approvedFriendFeeds).length, MAX_SQUAD_FRIENDS);
 
   document.getElementById("statSubjects").textContent = state.subjects.length;
   document.getElementById("statFocusMins").textContent = `${state.myStatus.focusMinutesToday}m`;
   document.getElementById("statReadiness").textContent = `${readinessPct}%`;
-  document.getElementById("statSquadCount").textContent = `${state.squadFriends.length} / ${MAX_SQUAD_FRIENDS}`;
+  document.getElementById("statSquadCount").textContent = `${approvedCount} / ${MAX_SQUAD_FRIENDS}`;
 }
 
 function renderAll() {
@@ -403,3 +657,4 @@ function renderAll() {
 }
 
 renderAll();
+initFirebaseSync();
