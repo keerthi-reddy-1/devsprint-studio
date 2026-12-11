@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DevSprint Studio — Productivity & EdTech Command Center</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <nav class="navbar navbar-dark bg-dark sticky-top shadow-sm">
+    <div class="container-fluid px-4">
+      <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="#">
+        <i class="bi bi-lightning-charge-fill text-info"></i>
+        <span>DevSprint Studio</span>
+        <span class="badge rounded-pill text-bg-secondary fs-6 fw-normal">EdTech &amp; Productivity OS</span>
+      </a>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-sm btn-outline-light" onclick="exportWorkspaceJSON()">
+          <i class="bi bi-download"></i> Export JSON
+        </button>
+        <label class="btn btn-sm btn-outline-info mb-0">
+          <i class="bi bi-upload"></i> Import JSON
+          <input type="file" id="importJsonInput" accept=".json" hidden onchange="importWorkspaceJSON(event)" />
+        </label>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container-fluid px-4 py-4">
+    <!-- Top Summary Strip -->
+    <div class="row g-3 mb-4">
+      <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm stat-card h-100">
+          <div class="card-body">
+            <div class="text-muted small fw-semibold">ACTIVE SUBJECTS</div>
+            <div class="fs-2 fw-bold text-primary" id="statSubjects">0</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm stat-card h-100">
+          <div class="card-body">
+            <div class="text-muted small fw-semibold">TODAY'S FOCUS LOGGED</div>
+            <div class="fs-2 fw-bold text-success" id="statFocusMins">0m</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm stat-card h-100">
+          <div class="card-body">
+            <div class="text-muted small fw-semibold">RESUME READINESS</div>
+            <div class="fs-2 fw-bold text-info" id="statReadiness">0%</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm stat-card h-100">
+          <div class="card-body">
+            <div class="text-muted small fw-semibold">STUDY SQUAD</div>
+            <div class="fs-2 fw-bold text-warning" id="statSquadCount">0 / 5</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row g-4">
+      <!-- Left Column: Module 1 (Subjects & Topics) + Module 4 (Revision Vault) -->
+      <div class="col-lg-8">
+        <!-- Module 1: Dynamic Subject Setup & Syllabus Tracker -->
+        <section class="card border-0 shadow-sm mb-4">
+          <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+              <h5 class="mb-0 fw-bold">Module 1: Subject &amp; Syllabus Tracker</h5>
+              <small class="text-muted">Add the subjects you are tracking and click topic badges to cycle status</small>
+            </div>
+            <form class="d-flex gap-2" onsubmit="addSubject(event)">
+              <input type="text" id="newSubjectInput" class="form-control form-control-sm"
+                placeholder="Subject name (e.g., DSA in C, Java)" required />
+              <button type="submit" class="btn btn-sm btn-primary text-nowrap">
+                <i class="bi bi-plus-lg"></i> Add Subject
+              </button>
+            </form>
+          </div>
+          <div class="card-body" id="subjectsContainer"></div>
+        </section>
+
+        <!-- Module 4: Quick-Revision Concept Vault -->
+        <section class="card border-0 shadow-sm">
+          <div class="card-header bg-white py-3">
+            <h5 class="mb-0 fw-bold">Module 4: Quick-Revision Concept Vault</h5>
+            <small class="text-muted">Save concise formulas, syntax rules, or viva notes by subject</small>
+          </div>
+          <div class="card-body">
+            <form class="row g-2 mb-3" onsubmit="addRevisionNote(event)">
+              <div class="col-md-3">
+                <select id="noteSubjectSelect" class="form-select form-select-sm" required></select>
+              </div>
+              <div class="col-md-3">
+                <input type="text" id="noteTitleInput" class="form-control form-control-sm"
+                  placeholder="Concept title" required />
+              </div>
+              <div class="col-md-4">
+                <input type="text" id="noteBodyInput" class="form-control form-control-sm"
+                  placeholder="Key takeaway / formula / complexity" required />
+              </div>
+              <div class="col-md-2 d-grid">
+                <button type="submit" class="btn btn-sm btn-dark">Save Note</button>
+              </div>
+            </form>
+            <div class="row g-2" id="revisionNotesList"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Column: Module 2 (Focus Timer) + Module 3 (Resume Readiness) + Module 5 (Study Squad) -->
+      <div class="col-lg-4">
+        <!-- Module 2: Focus Sprint Timer -->
+        <section class="card border-0 shadow-sm mb-4">
+          <div class="card-header bg-white py-3">
+            <h5 class="mb-0 fw-bold">Module 2: Focus Sprint Timer</h5>
+            <small class="text-muted">Completed sprints log minutes to your chosen subject</small>
+          </div>
+          <div class="card-body text-center">
+            <div class="btn-group btn-group-sm mb-3" role="group">
+              <button type="button" class="btn btn-outline-primary active" id="modeFocusBtn" onclick="setTimerMode('focus', 25)">25m Focus</button>
+              <button type="button" class="btn btn-outline-primary" id="modeLabBtn" onclick="setTimerMode('lab', 45)">45m Lab</button>
+              <button type="button" class="btn btn-outline-secondary" id="modeBreakBtn" onclick="setTimerMode('break', 5)">5m Break</button>
+            </div>
+
+            <div class="mb-3 text-start">
+              <label for="timerSubjectSelect" class="form-label small fw-semibold mb-1">Target Subject</label>
+              <select id="timerSubjectSelect" class="form-select form-select-sm"></select>
+            </div>
+
+            <div class="display-4 fw-bold font-monospace my-3" id="timerDisplay">25:00</div>
+
+            <div class="d-flex justify-content-center gap-2">
+              <button class="btn btn-success px-4" onclick="startTimer()">
+                <i class="bi bi-play-fill"></i> Start
+              </button>
+              <button class="btn btn-warning px-3" onclick="pauseTimer()">
+                <i class="bi bi-pause-fill"></i> Pause
+              </button>
+              <button class="btn btn-outline-secondary px-3" onclick="resetTimer()">
+                <i class="bi bi-arrow-counterclockwise"></i> Reset
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Module 3: Internship Resume Readiness -->
+        <section class="card border-0 shadow-sm mb-4">
+          <div class="card-header bg-white py-3">
+            <h5 class="mb-0 fw-bold">Module 3: Resume Readiness</h5>
+            <small class="text-muted">Check off core milestones as you complete them</small>
+          </div>
+          <div class="card-body" id="readinessChecklist"></div>
+        </section>
+
+        <!-- Module 5: Study Squad (Max 5 Friends) -->
+        <section class="card border-0 shadow-sm">
+          <div class="card-header bg-white py-3">
+            <h5 class="mb-0 fw-bold">Module 5: Study Squad (Max 5)</h5>
+            <small class="text-muted">Track daily progress with up to 5 approved peers</small>
+          </div>
+          <div class="card-body">
+            <div class="mb-3">
+              <label for="myDailyUpdateInput" class="form-label small fw-semibold mb-1">My Today's Update</label>
+              <div class="input-group input-group-sm">
+                <input type="text" id="myDailyUpdateInput" class="form-control"
+                  placeholder="What did you finish today?" />
+                <button class="btn btn-dark" type="button" onclick="updateMySquadStatus()">Post</button>
+              </div>
+              <div class="small text-muted mt-1" id="mySquadStatusPreview"></div>
+            </div>
+
+            <form class="row g-2 mb-3" onsubmit="addSquadFriend(event)">
+              <div class="col-5">
+                <input type="text" id="friendNameInput" class="form-control form-control-sm"
+                  placeholder="Friend name" required />
+              </div>
+              <div class="col-7">
+                <div class="input-group input-group-sm">
+                  <input type="text" id="friendActivityInput" class="form-control"
+                    placeholder="Today's focus / task" required />
+                  <button class="btn btn-primary" type="submit">Add</button>
+                </div>
+              </div>
+            </form>
+
+            <div id="squadList" class="d-flex flex-column gap-2"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
